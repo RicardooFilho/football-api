@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -47,23 +48,31 @@ def buscar_jogos_do_dia(api_key: str) -> list[dict]:
     return jogos_filtrados
 
 
-def formatar_mensagem(jogos: list[dict]) -> str:
+def formatar_mensagens(jogos: list[dict]) -> list[str]:
+    """Retorna uma mensagem por liga (a primeira leva o cabeçalho com a data).
+
+    O CallMeBot trunca textos longos, então cada liga vai numa mensagem separada.
+    """
 
     hoje_formatado = datetime.now(ZoneInfo(TIMEZONE)).strftime("%d/%m/%Y")
 
     if not jogos:
-        return f"Nenhum jogo das ligas acompanhadas hoje."
+        return ["Nenhum jogo das ligas acompanhadas hoje."]
 
     jogos_por_liga: dict[int, list[dict]] = {}
     for jogo in jogos:
         liga_id = jogo["league"]["id"]
         jogos_por_liga.setdefault(liga_id, []).append(jogo)
 
-    linhas = [f"⚽ *Jogos de hoje ({hoje_formatado})*", ""]
+    mensagens = []
 
     for liga_id, nome_liga in LIGAS.items():
         if liga_id not in jogos_por_liga:
             continue
+
+        linhas = []
+        if not mensagens:
+            linhas += [f"⚽ *Jogos de hoje ({hoje_formatado})*", ""]
 
         linhas.append(f"🏆 *{nome_liga}*")
 
@@ -80,9 +89,9 @@ def formatar_mensagem(jogos: list[dict]) -> str:
             time_fora = jogo["teams"]["away"]["name"]
             linhas.append(f"{horario} - {time_casa} x {time_fora}")
 
-        linhas.append("")
+        mensagens.append("\n".join(linhas))
 
-    return "\n".join(linhas).strip()
+    return mensagens
 
 
 def enviar_whatsapp(mensagem: str, phone: str, apikey: str) -> None:
@@ -123,12 +132,15 @@ def main():
     jogos = buscar_jogos_do_dia(api_key)
     print(f"{len(jogos)} jogo(s) encontrado(s) nas ligas acompanhadas.")
 
-    mensagem = formatar_mensagem(jogos)
-    print("--- Mensagem que será enviada ---")
-    print(mensagem)
-    print("----------------------------------")
+    mensagens = formatar_mensagens(jogos)
+    for i, mensagem in enumerate(mensagens, start=1):
+        print(f"--- Mensagem {i}/{len(mensagens)} ---")
+        print(mensagem)
+        print("----------------------------------")
 
-    enviar_whatsapp(mensagem, phone, callmebot_key)
+        if i > 1:
+            time.sleep(5)  # evita o limite de mensagens seguidas do CallMeBot
+        enviar_whatsapp(mensagem, phone, callmebot_key)
 
 
 if __name__ == "__main__":
