@@ -24,7 +24,8 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH)
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
 
-  const pareado = () => Boolean(state.creds.me)
+  // `me` já é preenchido ao pedir o código; `account` só existe quando o celular confirma
+  const pareado = () => Boolean(state.creds.me && state.creds.account)
   if (!pareado() && !numeroParaParear) {
     throw new Error('WhatsApp não está pareado. Rode: node whatsapp/parear.mjs <numero com DDI>')
   }
@@ -45,7 +46,6 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
         browser: Browsers.ubuntu('Chrome'),
         markOnlineOnConnect: false,
         syncFullHistory: false,
-        shouldSyncHistoryMessage: () => false,
         // no pareamento, o código morre quando o QR interno expira: dá tempo de digitar
         ...(numeroParaParear ? { qrTimeout: 4 * 60_000 } : {}),
       })
