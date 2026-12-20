@@ -24,12 +24,14 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH)
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
 
-  if (!state.creds.registered && !numeroParaParear) {
+  const pareado = () => Boolean(state.creds.me)
+  if (!pareado() && !numeroParaParear) {
     throw new Error('WhatsApp não está pareado. Rode: node whatsapp/parear.mjs <numero com DDI>')
   }
 
   return new Promise((resolve, reject) => {
     let codigoPedido = false
+    let tentativas = 0
     const timer = setTimeout(
       () => reject(new Error(`Tempo esgotado conectando ao WhatsApp (${timeoutMs / 1000}s)`)),
       timeoutMs,
@@ -50,7 +52,7 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
       sock.ev.on('creds.update', saveCreds)
 
       sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-        if (qr && numeroParaParear && !codigoPedido && !state.creds.registered) {
+        if (qr && numeroParaParear && !codigoPedido && !pareado()) {
           codigoPedido = true
           try {
             const codigo = await sock.requestPairingCode(numeroParaParear.replace(/\D/g, ''))
@@ -68,8 +70,9 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
           resolve(sock)
         } else if (connection === 'close') {
           const status = lastDisconnect?.error?.output?.statusCode
-          if (status === DisconnectReason.restartRequired) {
-            abrir()
+          // 515 vem logo depois do pareamento; outras quedas (408, 428, 503...) são passageiras
+          if (status !== DisconnectReason.loggedOut && pareado() && tentativas++ < 4) {
+            setTimeout(abrir, status === DisconnectReason.restartRequired ? 0 : 3000)
           } else {
             clearTimeout(timer)
             const motivo = status === DisconnectReason.loggedOut
