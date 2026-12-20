@@ -44,6 +44,8 @@ export async function conectar({ numeroParaParear, timeoutMs = 60_000 } = {}) {
         markOnlineOnConnect: false,
         syncFullHistory: false,
         shouldSyncHistoryMessage: () => false,
+        // no pareamento, o código morre quando o QR interno expira: dá tempo de digitar
+        ...(numeroParaParear ? { qrTimeout: 4 * 60_000 } : {}),
       })
       sock.ev.on('creds.update', saveCreds)
 
