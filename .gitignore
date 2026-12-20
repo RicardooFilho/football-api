@@ -1,0 +1,8 @@
+# Sessão do WhatsApp: dá acesso total à conta. Nunca versionar.
+whatsapp/auth/
+whatsapp/node_modules/
+
+venv/
+.env.sh
+env.sh
+*.log

@@ -1,8 +1,9 @@
 import os
+import subprocess
 import sys
-import time
 import requests
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TIMEZONE = "America/Sao_Paulo"
@@ -22,6 +23,7 @@ LIGAS = {
 }
 
 API_FOOTBALL_URL = "https://v3.football.api-sports.io/fixtures"
+PASTA_WHATSAPP = Path(__file__).resolve().parent / "whatsapp"
 
 def buscar_jogos_do_dia(api_key: str) -> list[dict]:
 
@@ -48,33 +50,26 @@ def buscar_jogos_do_dia(api_key: str) -> list[dict]:
     return jogos_filtrados
 
 
-def formatar_mensagens(jogos: list[dict]) -> list[str]:
-    """Retorna uma mensagem por liga (a primeira leva o cabeçalho com a data).
-
-    O CallMeBot trunca textos longos, então cada liga vai numa mensagem separada.
-    """
+def formatar_mensagem(jogos: list[dict]) -> str:
+    """Monta uma única mensagem com o cabeçalho da data e todas as ligas do dia."""
 
     hoje_formatado = datetime.now(ZoneInfo(TIMEZONE)).strftime("%d/%m/%Y")
 
     if not jogos:
-        return ["Nenhum jogo das ligas acompanhadas hoje."]
+        return "Nenhum jogo das ligas acompanhadas hoje."
 
     jogos_por_liga: dict[int, list[dict]] = {}
     for jogo in jogos:
         liga_id = jogo["league"]["id"]
         jogos_por_liga.setdefault(liga_id, []).append(jogo)
 
-    mensagens = []
+    linhas = [f"⚽ *Jogos de hoje ({hoje_formatado})*"]
 
     for liga_id, nome_liga in LIGAS.items():
         if liga_id not in jogos_por_liga:
             continue
 
-        linhas = []
-        if not mensagens:
-            linhas += [f"⚽ *Jogos de hoje ({hoje_formatado})*", ""]
-
-        linhas.append(f"🏆 *{nome_liga}*")
+        linhas += ["", f"🏆 *{nome_liga}*"]
 
         jogos_da_liga = sorted(
             jogos_por_liga[liga_id],
@@ -89,58 +84,48 @@ def formatar_mensagens(jogos: list[dict]) -> list[str]:
             time_fora = jogo["teams"]["away"]["name"]
             linhas.append(f"{horario} - {time_casa} x {time_fora}")
 
-        mensagens.append("\n".join(linhas))
-
-    return mensagens
+    return "\n".join(linhas)
 
 
-def enviar_whatsapp(mensagem: str, phone: str, apikey: str) -> None:
+def enviar_whatsapp(mensagem: str, destinos: list[str]) -> None:
+    """Envia pelo WhatsApp conectado (whatsapp/enviar.mjs). Levanta erro se falhar."""
 
-    url = "https://api.callmebot.com/whatsapp.php"
-    params = {"phone": phone, "text": mensagem, "apikey": apikey}
-
-    resp = requests.get(url, params=params, timeout=30)
-    resp.raise_for_status()
-
-    if resp.status_code == 200:
-        print("Mensagem enviada com sucesso para o WhatsApp.")
-
-
-
-
-    else:
-        print(f"CallMeBot retornou status inesperado: {resp.status_code}")
+    resultado = subprocess.run(
+        ["node", str(PASTA_WHATSAPP / "enviar.mjs"), *destinos],
+        input=mensagem,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+    if resultado.returncode != 0:
+        raise RuntimeError(f"Falha no envio pelo WhatsApp (código {resultado.returncode})")
 
 
 def main():
     api_key = os.environ.get("API_FOOTBALL_KEY")
-    phone = os.environ.get("CALLMEBOT_PHONE")
-    callmebot_key = os.environ.get("CALLMEBOT_APIKEY")
+    destinos = [d.strip() for d in os.environ.get("WHATSAPP_DESTINOS", "").split(",") if d.strip()]
 
     faltando = [
         nome for nome, valor in [
             ("API_FOOTBALL_KEY", api_key),
-            ("CALLMEBOT_PHONE", phone),
-            ("CALLMEBOT_APIKEY", callmebot_key),
+            ("WHATSAPP_DESTINOS", destinos),
         ] if not valor
     ]
     if faltando:
         print(f"ERRO: variáveis de ambiente faltando: {', '.join(faltando)}")
         sys.exit(1)
 
-    print("Buscando jogos do dia...")
+    print(f"[{datetime.now(ZoneInfo(TIMEZONE)):%d/%m/%Y %H:%M}] Buscando jogos do dia...")
     jogos = buscar_jogos_do_dia(api_key)
     print(f"{len(jogos)} jogo(s) encontrado(s) nas ligas acompanhadas.")
 
-    mensagens = formatar_mensagens(jogos)
-    for i, mensagem in enumerate(mensagens, start=1):
-        print(f"--- Mensagem {i}/{len(mensagens)} ---")
-        print(mensagem)
-        print("----------------------------------")
+    mensagem = formatar_mensagem(jogos)
+    print("----------------------------------")
+    print(mensagem)
+    print("----------------------------------")
 
-        if i > 1:
-            time.sleep(5)  # evita o limite de mensagens seguidas do CallMeBot
-        enviar_whatsapp(mensagem, phone, callmebot_key)
+    enviar_whatsapp(mensagem, destinos)
+    print("Mensagem enviada pelo WhatsApp.")
 
 
 if __name__ == "__main__":

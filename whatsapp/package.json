@@ -1,0 +1,13 @@
+{
+  "name": "football-api-whatsapp",
+  "private": true,
+  "type": "module",
+  "description": "Envio das mensagens pelo WhatsApp (Baileys, conexão de aparelho conectado)",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "baileys": "7.2.4",
+    "pino": "^9.0.0"
+  }
+}
