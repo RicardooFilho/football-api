@@ -1,6 +1,6 @@
 # ⚽ Football Match Notifier — Notificador de Jogos via WhatsApp
 
-Automação serverless que consulta diariamente as principais ligas de futebol do mundo e envia um resumo formatado dos jogos do dia direto para o WhatsApp — sem servidor, sem custo, 100% automatizado via GitHub Actions.
+Automação que consulta diariamente as principais ligas de futebol do mundo e posta um resumo formatado dos jogos do dia direto num grupo do WhatsApp, sem custo, rodando numa VM Always Free da Oracle Cloud.
 
 ```
 ⚽ Jogos de hoje (21/07/2026)
@@ -20,18 +20,18 @@ Automação serverless que consulta diariamente as principais ligas de futebol d
 
 Acompanhar os horários de jogos espalhados por várias competições diferentes — nacionais, sul-americanas e europeias — normalmente exige checar múltiplos sites ou apps, todos os dias. Este projeto resolve isso na raiz: uma automação que roda sozinha, todos os dias, e entrega a informação já pronta e organizada onde o usuário já está — o WhatsApp.
 
-O foco do projeto foi construir uma solução **enxuta e gratuita**: sem servidor dedicado, sem banco de dados, sem custo de infraestrutura — usando apenas serviços com tier gratuito e orquestração via CI/CD.
+O foco do projeto foi construir uma solução **enxuta e gratuita**: sem banco de dados e sem custo de infraestrutura, usando apenas serviços com tier gratuito.
 
 ## 🧠 Arquitetura
 
 ```mermaid
 flowchart LR
-    A[GitHub Actions<br/>cron diário 01:00 BRT] --> B[Script Python]
+    A[cron na VM Oracle<br/>diário 08:00 BRT] --> B[Script Python]
     B --> C[API-Football<br/>busca jogos do dia]
-    C --> D[Filtro por competição<br/>e por fase/rodada]
+    C --> D[Filtro por competição]
     D --> E[Formatação da mensagem]
-    E --> F[CallMeBot API]
-    F --> G[WhatsApp do usuário]
+    E --> F[Baileys Node.js<br/>aparelho conectado]
+    F --> G[Grupo do WhatsApp]
 ```
 
 ## 🏆 Competições monitoradas
@@ -58,37 +58,42 @@ Apenas competições com jogo no dia aparecem na mensagem — o script não gera
 |---|---|---|
 | Linguagem | Python 3.12 | Simplicidade e legibilidade para scripts de integração de APIs |
 | Fonte de dados | [API-Football](https://www.api-football.com/) | Cobertura ampla de competições em uma única API, com tier gratuito |
-| Entrega | [CallMeBot](https://www.callmebot.com/) | API leve para envio de mensagens ao WhatsApp sem burocracia de aprovação comercial |
-| Orquestração | GitHub Actions (cron) | Agendamento e execução sem necessidade de servidor ativo 24/7 |
-| Segrects | GitHub Secrets | Armazenamento seguro de credenciais, com mascaramento automático em logs |
+| Entrega | [Baileys](https://github.com/WhiskeySockets/Baileys) (Node.js) | Conecta como aparelho do próprio WhatsApp do usuário, sem navegador, e posta direto no grupo |
+| Execução | VM Oracle Cloud Always Free + cron | IP fixo (evita bloqueio na API-Football) e custo zero |
+| Segredos | `.env.sh` e `whatsapp/auth/` só na VM | Credenciais e sessão do WhatsApp nunca vão para o repositório |
 
 ## 📁 Estrutura do repositório
 
 ```
 .
-├── .github/
-│   └── workflows/
-│       └── notificar-jogos.yml   # Agendamento (cron) e execução do workflow
-├── notificar_jogos.py            # Script principal (busca, filtro, formatação e envio)
-└── README.md
+├── notificar_jogos.py     # Busca, filtro e formatação; chama o envio pelo WhatsApp
+└── whatsapp/
+    ├── conexao.mjs        # Conexão Baileys com a sessão salva em whatsapp/auth/
+    ├── enviar.mjs         # Envia o texto da entrada padrão para os destinos
+    ├── parear.mjs         # Pareamento por código (uma vez) e listagem dos grupos
+    └── package.json
 ```
 
 ## ⚙️ Como rodar / configurar
 
 1. Crie uma conta gratuita na [API-Football](https://www.api-football.com/) e gere sua API Key.
-2. Ative o CallMeBot no seu WhatsApp:
-   - Adicione o contato `+34 611 01 16 37`
-   - Envie a mensagem `I allow callmebot to send me messages`
-   - Guarde a apikey retornada na resposta
-3. No repositório, configure os *Secrets* (`Settings → Secrets and variables → Actions`):
+2. No servidor (Python 3.12 e Node.js 20+):
+   ```bash
+   python3 -m venv venv && venv/bin/pip install requests
+   cd whatsapp && npm install --omit=dev && cd ..
+   ```
+3. Pareie o WhatsApp (uma vez): `node whatsapp/parear.mjs 5511999999999`. Digite o código exibido em *WhatsApp → Aparelhos conectados → Conectar com número de telefone*. Depois de conectar, o script lista seus grupos com os IDs (`...@g.us`).
+4. Crie um `.env.sh` (fora do git):
+   ```bash
+   export API_FOOTBALL_KEY="..."
+   export WHATSAPP_DESTINOS="120363...@g.us"   # um ou mais, separados por vírgula
+   ```
+5. Agende no cron:
+   ```
+   0 8 * * * cd ~/football-api && . ./.env.sh && venv/bin/python3 notificar_jogos.py >> cron.log 2>&1
+   ```
 
-   | Secret | Descrição |
-   |---|---|
-   | `API_FOOTBALL_KEY` | Chave de API da API-Football |
-   | `CALLMEBOT_PHONE` | Número de WhatsApp com DDI, apenas números |
-   | `CALLMEBOT_APIKEY` | Apikey gerada na ativação do CallMeBot |
-
-4. O workflow já roda automaticamente todos os dias às 01:00 (horário de Brasília). Para testar sem esperar o agendamento, use o botão **Run workflow** na aba **Actions**.
+> A conexão pelo Baileys não é oficial do WhatsApp. Com uma mensagem por dia o risco de bloqueio é baixo, mas existe.
 
 ## 👤 Autor
 
